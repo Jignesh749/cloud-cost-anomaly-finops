@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-cost-anomaly-finops"
+version = "0.1.0"
+description = "FinOps for cloud spend: daily cost-anomaly detection with dollar materiality, detection-delay scoring vs budget alerts, and rightsizing/idle-resource savings"
+authors = [{name = "Jignesh Vaghela"}]
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+cloud-cost-anomaly-finops = "finops.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
