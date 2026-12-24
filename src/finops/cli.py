@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .core import budget_alerts, daily_costs, detect, rightsizing, score
+from .focus import add_commitment_purchases, from_focus, read_focus, to_focus
 
 
 def main(argv=None):
@@ -13,7 +14,24 @@ def main(argv=None):
     ap.add_argument("--min-dollars", type=float, default=150.0, help="smallest daily excess worth an alert")
     ap.add_argument("--z", type=float, default=4.0)
     ap.add_argument("--out", default="reports")
+    ap.add_argument("--focus", metavar="PATH", help="run the detector on a FOCUS cost-and-usage export (CSV or Parquet) instead of the synthetic bill")
+    ap.add_argument("--team-tag", default="team", help="Tags key that names the owning team (FOCUS input)")
+    ap.add_argument("--cost-column", default="EffectiveCost", choices=["EffectiveCost", "BilledCost"])
+    ap.add_argument("--currency", help="billing currency to keep when a FOCUS export has several")
+    ap.add_argument("--export-focus", metavar="PATH", help="also write the synthetic bill as a FOCUS CSV (with commitment purchases and tax rows)")
     a = ap.parse_args(argv)
+    out = Path(a.out)
+    out.mkdir(exist_ok=True)
+
+    if a.focus:
+        daily = from_focus(read_focus(a.focus), team_tag=a.team_tag, cost_column=a.cost_column, currency=a.currency)
+        alerts = detect(daily, a.min_dollars, a.z)
+        alerts.to_csv(out / "cost_alerts.csv", index=False)
+        summary = {"source": a.focus, "cost_column": a.cost_column, "days": int(daily.date.nunique()),
+                   "series_monitored": int(daily.groupby(["team", "service"]).ngroups),
+                   "spend": round(float(daily.cost.sum()), 2), "alerts": alerts.to_dict(orient="records")}
+        print(json.dumps(summary, indent=2, default=str))
+        return
 
     df, truth = daily_costs()
     alerts = detect(df, a.min_dollars, a.z)
@@ -36,8 +54,8 @@ def main(argv=None):
         "rightsizing": {"instances": len(inv), "recommendations": inv.recommendation.str.split(" ").str[0].value_counts().to_dict(),
                         "monthly_saving_cad": round(inv.monthly_saving.sum()), "annual_saving_cad": round(inv.monthly_saving.sum() * 12)},
     }
-    out = Path(a.out)
-    out.mkdir(exist_ok=True)
+    if a.export_focus:
+        add_commitment_purchases(to_focus(df)).to_csv(a.export_focus, index=False)
     alerts.to_csv(out / "cost_alerts.csv", index=False)
     inv[inv.recommendation != "keep"].sort_values("monthly_saving", ascending=False).to_csv(out / "rightsizing.csv", index=False)
     (out / "report.json").write_text(json.dumps(report, indent=2, default=str))
