@@ -42,10 +42,29 @@ cloud-cost-anomaly-finops --min-dollars 150 --z 4
 pytest -q
 ```
 
-## In production
+## In production: FOCUS input
 
-Feed it the daily cost-and-usage export (AWS CUR, Azure Cost Management, GCP billing export to BigQuery), grouped by cost-allocation tags. Utilisation comes from CloudWatch, Azure Monitor or Cloud Monitoring. Post alerts to the owning team's Slack channel with a link to the resource.
+AWS, Azure, Google Cloud and Oracle all export billing in **FOCUS** (the FinOps Foundation's open cost-and-usage format), so the detector reads FOCUS directly instead of needing one parser per cloud:
+
+```bash
+cloud-cost-anomaly-finops --focus focus_export.parquet --team-tag team      # or a .csv
+cloud-cost-anomaly-finops --export-focus focus_demo.csv                     # write the synthetic bill as FOCUS to try it
+```
+
+`finops.focus.from_focus` uses only standard columns (`ChargePeriodStart`, `ChargeCategory`, `EffectiveCost`/`BilledCost`, `BillingCurrency`, `ServiceName`, `SubAccountId`, `Tags`) and makes three choices explicit:
+
+| Choice | Default | Why |
+|---|---|---|
+| Cost column | `EffectiveCost` (amortized) | `BilledCost` puts a whole upfront commitment on the purchase day and zeroes the usage it covers |
+| Rows monitored | `ChargeCategory == "Usage"` | purchases, tax, credits and adjustments are real money but not consumption; they belong in showback, not in an on-call alert |
+| Currencies | refuse a mixed file unless `--currency` picks one | summing CAD with USD, or with cloud credits (which FOCUS 1.5 allows to carry no ISO code), corrupts every baseline |
+
+Team comes from the `Tags` key you name, then `SubAccountId`, then `untagged`, so unallocated spend is still watched. Hourly rows are summed to days.
+
+**Check on the synthetic bill.** Writing the year out as FOCUS and reading it back gives exactly the same alerts. Adding what a real export contains (each team buys a one-year, all-upfront compute commitment covering 70% of its compute, plus monthly tax rows) changes nothing on the defaults: 6 of 6 leaks caught in 1 day, 0 false alerts. Monitoring `BilledCost` over all charge categories instead produces 1 false alert, a commitment purchase. It is only one because the two-day persistence rule already absorbs one-day spikes.
+
+Utilisation for rightsizing comes from CloudWatch, Azure Monitor or Cloud Monitoring. Post alerts to the owning team's Slack channel with a link to the resource.
 
 ## Tech
 
-Python · pandas · NumPy · robust statistics (median/MAD) · persistence-filtered anomaly detection · pytest · GitHub Actions
+Python · pandas · NumPy · FOCUS billing data · robust statistics (median/MAD) · persistence-filtered anomaly detection · pytest · GitHub Actions
